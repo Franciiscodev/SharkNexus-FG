@@ -1,0 +1,78 @@
+Shark Nexus FG — HyperOS Standalone Edition
+Copyright (c) 2026 Shark Nexus FG - HyperOS Contributors
+
+This distribution is a noncommercial derivative work built as a clean git fork
+of `framefx` (https://github.com/Yasvara/android_frameworks_libs_framefx) and
+incorporates third-party components whose original copyright notices and
+licenses remain intact as listed below.
+
+================================================================================
+1. framefx (Upstream Fork Base)
+================================================================================
+Copyright (c) IRedDragonICY
+Upstream repository: https://github.com/Yasvara/android_frameworks_libs_framefx
+License: IRedDragonICY Noncommercial Copyleft License, version 1.0
+         (SPDX-License-Identifier: LicenseRef-IRedDragonICY-NC-1.0)
+         Full text in LICENSE (unmodified).
+
+Components linked/compiled from upstream in this build:
+  - lapis/ (Rust + C++ Vulkan render-graph classifier for HUD-clean separation)
+  - luwes/shaders/ (GLES 3.2 compute optical-flow and HUD/upscaling shaders)
+
+All original git commit history, authorship, copyright headers, SPDX tags,
+LICENSE, and README.md are preserved intact on branch `yasvara-17.0`.
+
+================================================================================
+2. AFME — Adreno Frame Motion Engine (third_party/afme/)
+================================================================================
+Copyright (C) 2025-2026 IRedDragonICY
+Original project: AFME (Adreno Frame Motion Engine) by IRedDragonICY
+Isolated directory: third_party/afme/
+
+Per-file upstream licenses preserved verbatim in each file header:
+  - third_party/afme/afme_core.h       — Apache License 2.0 (Apache-2.0)
+  - third_party/afme/afme_core.cpp     — Apache License 2.0 (Apache-2.0)
+  - third_party/afme/afme_filter.h     — Apache License 2.0 (Apache-2.0)
+  - third_party/afme/afme_layer.cpp    — Apache License 2.0 (Apache-2.0)
+  - third_party/afme/afme_vk_layer.cpp — GNU General Public License v3.0 or
+                                         later (GPL-3.0-or-later)
+  - third_party/afme/README.md         — Original AFME documentation
+
+Modifications applied to files in third_party/afme/ for HyperOS compatibility
+are prominently marked inline with `// [SHARK-PATCH]` / `#ifdef SHARK_HYPEROS_PORT`
+/ `#ifdef SHARK_DISABLE_LIVE_FILTERS` and summarized in CHANGES.md pursuant to
+Apache-2.0 §4(b) and LicenseRef-IRedDragonICY-NC-1.0 §4(c).
+
+================================================================================
+3. Qualcomm Snapdragon Game Super Resolution (SGSR) Shaders
+================================================================================
+Copyright (c) 2023, Qualcomm Innovation Center, Inc. All rights reserved.
+License: BSD 3-Clause License (SPDX-License-Identifier: BSD-3-Clause)
+Full text in: luwes/shaders/SGSR-LICENSE.txt
+
+================================================================================
+4. MobFGSR-Derived Shaders
+================================================================================
+Ported mobile frame-generation and super-resolution shaders referenced by AFME
+retain their upstream MIT/BSD-style attribution as documented in
+third_party/afme/README.md.
+
+================================================================================
+5. Zygisk Public Module API Header
+================================================================================
+File: hyperos_standalone/layers/port/zygisk/zygisk.hpp (unmodified)
+Copyright 2022-2023 John "topjohnwu" Wu
+License: Permissive ISC-style license (header preserved verbatim).
+
+================================================================================
+6. Black Shark / JoyUI — Unofficial Interoperability & Design Inspiration Notice
+================================================================================
+The standalone WebUI visual language (`IR4S` / `GXD` dark chamfered theme) and
+naming ("Shark Nexus FG") draw aesthetic inspiration from Black Shark / JoyUI
+and provide optional ecosystem interoperability with the Shark Nexus HyperOS
+project.
+
+This project is an independent, unofficial community effort. It is NOT
+affiliated with, endorsed by, sponsored by, or associated with Black Shark
+Technology Co., Ltd. or Xiaomi Corporation. No proprietary Black Shark APKs,
+JARs, or binaries are bundled in this standalone module.

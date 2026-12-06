@@ -1,0 +1,5 @@
+# Build outputs for hyperos_standalone
+hyperos_standalone/build_arm64/
+hyperos_standalone/dist/
+hyperos_standalone/companion/build/
+.DS_Store
