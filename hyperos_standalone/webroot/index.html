@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<!--
+  SPDX-FileCopyrightText: 2026 Shark Nexus FG - HyperOS Contributors
+  SPDX-License-Identifier: LicenseRef-IRedDragonICY-NC-1.0
+-->
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Shark Nexus FG — HyperOS</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="slash-mark" aria-hidden="true"></span>
+      <div class="brand-text">
+        <div class="brand-title">SHARK NEXUS <span class="accent">FG</span></div>
+        <div class="brand-sub">HYPEROS STANDALONE ENGINE</div>
+      </div>
+    </div>
+    <div id="daemonBadge" class="badge badge-amber">CONNECTING</div>
+  </header>
+
+  <nav class="seg-nav" role="tablist" aria-label="Primary">
+    <button class="seg-tab active" data-tab="status" role="tab" aria-selected="true">STATUS</button>
+    <button class="seg-tab" data-tab="games" role="tab" aria-selected="false">GAMES <span id="armedCountPill" class="pill">0</span></button>
+    <button class="seg-tab" data-tab="settings" role="tab" aria-selected="false">SETTINGS</button>
+  </nav>
+
+  <main class="viewport">
+    <!-- TAB 1: STATUS -->
+    <section id="tab-status" class="tab-pane active">
+      <article class="card card-hero" id="sessionCard">
+        <div class="card-head">
+          <span class="sec-slash"></span>
+          <h2>ACTIVE SESSION TELEMETRY</h2>
+          <span id="lapisBadge" class="badge badge-dim">LAPIS: OFF</span>
+        </div>
+
+        <div class="fps-grid">
+          <div class="fps-cell">
+            <div class="fps-label">REAL FPS</div>
+            <div id="valRealFps" class="fps-num">0</div>
+          </div>
+          <div class="fps-cell">
+            <div class="fps-label">GEN FPS</div>
+            <div id="valGenFps" class="fps-num cyan">0</div>
+          </div>
+          <div class="fps-cell fps-cell-total">
+            <div class="fps-label">TOTAL OUTPUT</div>
+            <div id="valTotalFps" class="fps-num accent">0</div>
+          </div>
+        </div>
+
+        <div class="session-meta">
+          <div class="meta-row">
+            <span class="meta-k">Active Game</span>
+            <span id="valActivePkg" class="meta-v mono">Idle (waiting for armed game)</span>
+          </div>
+          <div class="meta-row">
+            <span class="meta-k">Active Pipeline</span>
+            <span id="valPipeline" class="meta-v">Standby</span>
+          </div>
+        </div>
+
+        <div class="action-row">
+          <button id="btnToggleFg" class="btn-chamfer btn-secondary" disabled>PAUSE FG</button>
+          <button id="btnDisarmAll" class="btn-chamfer btn-danger">DISARM ALL</button>
+        </div>
+      </article>
+
+      <article class="card">
+        <div class="card-head">
+          <span class="sec-slash"></span>
+          <h2>GRAPHICS ENGINE MATRIX</h2>
+          <button id="btnRefreshStatus" class="btn-mini">↻ REFRESH</button>
+        </div>
+        <div class="info-list">
+          <div class="info-row">
+            <div>
+              <div class="info-title">Vulkan OEM Layer</div>
+              <div class="info-sub">/product/lib64/vulkan/libVkLayer_AFME.so (tmpfs overlay)</div>
+            </div>
+            <span id="badgeVk" class="badge badge-dim">CHECKING</span>
+          </div>
+          <div class="info-row">
+            <div>
+              <div class="info-title">OpenGL ES + Zygisk Layer</div>
+              <div class="info-sub">/data/local/debug/gles + preAppSpecialize (0700 armed)</div>
+            </div>
+            <span id="badgeGl" class="badge badge-dim">CHECKING</span>
+          </div>
+          <div class="info-row">
+            <div>
+              <div class="info-title">GPU &amp; AFME Hardware</div>
+              <div id="valGpuSub" class="info-sub">Detecting Adreno GPU...</div>
+            </div>
+            <span id="badgeHwGen" class="badge badge-dim">AFME 1.0</span>
+          </div>
+          <div class="info-row">
+            <div>
+              <div class="info-title">Native Daemon (snge_daemon)</div>
+              <div id="valDaemonSub" class="info-sub">Zero-fork C++20 · PID-filtered logdr</div>
+            </div>
+            <span id="badgePanelHz" class="badge badge-cyan">120 Hz</span>
+          </div>
+        </div>
+      </article>
+    </section>
+
+    <!-- TAB 2: GAMES -->
+    <section id="tab-games" class="tab-pane">
+      <article class="card">
+        <div class="card-head">
+          <span class="sec-slash"></span>
+          <h2>PER-GAME ARMING</h2>
+          <button id="btnReloadApps" class="btn-mini">↻ SCAN APPS</button>
+        </div>
+        <div class="search-bar">
+          <input id="gameSearch" type="search" placeholder="Filter package name (e.g. genshin, pubg, wuwa)..." autocomplete="off" />
+          <div class="filter-seg">
+            <button id="fltAll" class="f-btn active" data-flt="all">ALL</button>
+            <button id="fltArmed" class="f-btn" data-flt="armed">ARMED</button>
+          </div>
+        </div>
+        <div id="gamesList" class="games-list">
+          <div class="empty-msg">Loading installed packages...</div>
+        </div>
+      </article>
+    </section>
+
+    <!-- TAB 3: SETTINGS -->
+    <section id="tab-settings" class="tab-pane">
+      <article class="card">
+        <div class="card-head">
+          <span class="sec-slash"></span>
+          <h2>COMPANION NOTIFICATION APP</h2>
+          <span id="badgeCompanion" class="badge badge-dim">CHECKING</span>
+        </div>
+        <div class="switch-row">
+          <div>
+            <div class="info-title">Persistent AFME Stats Notification</div>
+            <div class="info-sub">Displays live Real / Gen / Total FPS &amp; Lapis status with quick Pause/Disarm actions</div>
+          </div>
+          <label class="shark-switch">
+            <input id="chkCompanionEnabled" type="checkbox" checked />
+            <span class="sw-track"><span class="sw-thumb"></span></span>
+          </label>
+        </div>
+        <div class="ctrl-block">
+          <div class="ctrl-label">NOTIFICATION VISIBILITY MODE</div>
+          <div class="seg-ctrl" data-setting="companion_mode">
+            <button class="seg-opt active" data-val="active">ACTIVE GAME ONLY</button>
+            <button class="seg-opt" data-val="always">ALWAYS READY</button>
+          </div>
+        </div>
+      </article>
+
+      <article class="card">
+        <div class="card-head">
+          <span class="sec-slash"></span>
+          <h2>DISPLAY &amp; DIAGNOSTICS</h2>
+        </div>
+        <div class="ctrl-block">
+          <div class="ctrl-label">TARGET PANEL REFRESH RATE OVERRIDE</div>
+          <div class="seg-ctrl" data-setting="display_hz_override">
+            <button class="seg-opt active" data-val="0">AUTO</button>
+            <button class="seg-opt" data-val="60">60</button>
+            <button class="seg-opt" data-val="90">90</button>
+            <button class="seg-opt" data-val="120">120</button>
+            <button class="seg-opt" data-val="144">144</button>
+          </div>
+        </div>
+        <div class="action-row" style="margin-top:12px;">
+          <button id="btnExportDiag" class="btn-chamfer btn-secondary">EXPORT AFME LOG</button>
+          <button id="btnRestartDaemon" class="btn-chamfer btn-secondary">RESTART DAEMON</button>
+        </div>
+      </article>
+
+      <article class="card">
+        <div class="card-head">
+          <span class="sec-slash"></span>
+          <h2>ABOUT &amp; UPSTREAM LICENSE</h2>
+          <span class="badge badge-green">v1.0.0</span>
+        </div>
+        <div class="info-list">
+          <div class="info-row">
+            <div>
+              <div class="info-title">Upstream Engine — framefx / AFME / Lapis / Luwes</div>
+              <div class="info-sub">Original Author: IRedDragonICY · LicenseRef-IRedDragonICY-NC-1.0 (Noncommercial Copyleft)</div>
+            </div>
+            <span class="badge badge-cyan">UPSTREAM</span>
+          </div>
+          <div class="info-row">
+            <div>
+              <div class="info-title">Shark Nexus FG — HyperOS Standalone Port</div>
+              <div class="info-sub">HyperOS 1–4 OEM Vulkan + Zygisk GLES + WebUI + Companion by @frcdev &amp; @Shark</div>
+            </div>
+            <span class="badge badge-green">FORK</span>
+          </div>
+        </div>
+        <div class="community-bar">
+          <a class="hex-btn" href="https://github.com/Franciiscodev/sharknexus" target="_blank" rel="noopener" aria-label="GitHub">
+            <svg viewBox="0 0 64 64" class="hex-svg">
+              <polygon class="hex-bg" points="32,3 57,17.5 57,46.5 32,61 7,46.5 7,17.5"/>
+              <polygon class="hex-inner" points="32,9 52,20.5 52,43.5 32,55 12,43.5 12,20.5"/>
+              <path fill="#FFFFFF" transform="translate(20,20) scale(1.0)" d="M12 2C6.48 2 2 6.48 2 12c0 4.42 2.87 8.17 6.84 9.5.5.08.68-.22.68-.48 0-.24-.01-1.02-.01-1.86-2.78.61-3.37-1.18-3.37-1.18-.46-1.16-1.11-1.46-1.11-1.46-.91-.62.07-.61.07-.61 1 .07 1.53 1.03 1.53 1.03.89 1.53 2.34 1.09 2.91.83.09-.64.35-1.08.63-1.33-2.22-.25-4.55-1.11-4.55-4.95 0-1.09.39-1.99 1.03-2.69-.1-.25-.45-1.27.1-2.65 0 0 .84-.27 2.75 1.02.8-.22 1.65-.33 2.5-.33.85 0 1.7.11 2.5.33 1.91-1.29 2.75-1.02 2.75-1.02.55 1.38.2 2.4.1 2.65.64.7 1.03 1.6 1.03 2.69 0 3.85-2.34 4.69-4.56 4.94.36.31.68.92.68 1.86 0 1.34-.01 2.42-.01 2.73 0 .26.18.57.69.48C19.14 20.17 22 16.42 22 12c0-5.52-4.48-10-10-10z"/>
+            </svg>
+            <span class="hex-lbl">GITHUB</span>
+          </a>
+          <a class="hex-btn hex-cyan" href="https://t.me/sharknexus" target="_blank" rel="noopener" aria-label="Telegram">
+            <svg viewBox="0 0 64 64" class="hex-svg">
+              <polygon class="hex-bg" points="32,3 57,17.5 57,46.5 32,61 7,46.5 7,17.5"/>
+              <polygon class="hex-inner" points="32,9 52,20.5 52,43.5 32,55 12,43.5 12,20.5"/>
+              <path fill="#26C6DA" transform="translate(19.2,20) scale(1.0)" d="M21.2 4.4L3.1 11.4c-1 .4-1 1.1-.1 1.4l4.6 1.4L18.2 7.5c.5-.3.9-.1.6.2l-8.6 7.8-.3 4.1c.5 0 .7-.2 1-.5l2.2-2.1 4.5 3.3c.8.5 1.4.2 1.6-.8L22 5.7c.3-1.2-.4-1.7-.8-1.3z"/>
+            </svg>
+            <span class="hex-lbl cyan">TELEGRAM</span>
+          </a>
+          <div class="comm-note">Pure Frame Generation Edition · Zero Live Filters · 100% Free &amp; Noncommercial</div>
+        </div>
+      </article>
+    </section>
+  </main>
+
+  <!-- PER-GAME CONFIG MODAL -->
+  <div id="cfgModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-sheet">
+      <div class="card-head">
+        <span class="sec-slash"></span>
+        <h2 id="modalPkgTitle" class="mono">com.example.game</h2>
+        <button id="btnCloseModal" class="btn-mini">✕</button>
+      </div>
+
+      <div class="modal-body">
+        <div class="switch-row">
+          <div>
+            <div class="info-title">Arm Graphics Engine</div>
+            <div class="info-sub">Injects Vulkan OEM + GLES layer on next game launch</div>
+          </div>
+          <label class="shark-switch">
+            <input id="mArmed" type="checkbox" />
+            <span class="sw-track"><span class="sw-thumb"></span></span>
+          </label>
+        </div>
+
+        <div class="ctrl-block">
+          <div class="ctrl-label">FRAME GENERATION MULTIPLIER</div>
+          <div class="seg-ctrl" id="mMultSeg">
+            <button class="seg-opt" data-val="0">OFF</button>
+            <button class="seg-opt" data-val="2">2×</button>
+            <button class="seg-opt" data-val="3">3×</button>
+            <button class="seg-opt" data-val="4">4×</button>
+          </div>
+        </div>
+
+        <div class="ctrl-block">
+          <div class="ctrl-label">GENERATION METHOD</div>
+          <div class="seg-ctrl" id="mMethodSeg">
+            <button class="seg-opt" data-val="0">EXTRAPOLATE</button>
+            <button class="seg-opt" data-val="1">MOTION</button>
+            <button class="seg-opt" data-val="2">LUWES FLOW</button>
+          </div>
+        </div>
+
+        <div class="switch-grid">
+          <div class="switch-mini">
+            <span>Luwes Interpolation</span>
+            <label class="shark-switch"><input id="mInterp" type="checkbox" /><span class="sw-track"><span class="sw-thumb"></span></span></label>
+          </div>
+          <div class="switch-mini">
+            <span>Lapis HUD-Clean (VK)</span>
+            <label class="shark-switch"><input id="mHudClean" type="checkbox" /><span class="sw-track"><span class="sw-thumb"></span></span></label>
+          </div>
+          <div class="switch-mini">
+            <span>HUD Ghost Mask</span>
+            <label class="shark-switch"><input id="mHudMask" type="checkbox" /><span class="sw-track"><span class="sw-thumb"></span></span></label>
+          </div>
+          <div class="switch-mini">
+            <span>Anti-Ghosting</span>
+            <label class="shark-switch"><input id="mAntiGhost" type="checkbox" /><span class="sw-track"><span class="sw-thumb"></span></span></label>
+          </div>
+          <div class="switch-mini">
+            <span>VRS on FG Passes</span>
+            <label class="shark-switch"><input id="mVrsFg" type="checkbox" /><span class="sw-track"><span class="sw-thumb"></span></span></label>
+          </div>
+          <div class="switch-mini">
+            <span>GPU Devfreq Floor</span>
+            <label class="shark-switch"><input id="mGpuFloor" type="checkbox" /><span class="sw-track"><span class="sw-thumb"></span></span></label>
+          </div>
+        </div>
+
+        <div class="ctrl-block">
+          <div class="ctrl-label">SNAPDRAGON SGSR UPSCALING</div>
+          <div class="seg-ctrl" id="mSgsrSeg">
+            <button class="seg-opt" data-val="0">OFF</button>
+            <button class="seg-opt" data-val="1">SGSR 1</button>
+            <button class="seg-opt" data-val="2">SGSR 2 TEMPORAL</button>
+          </div>
+        </div>
+
+        <div class="ctrl-block">
+          <div class="ctrl-label">ANISOTROPIC FILTERING</div>
+          <div class="seg-ctrl" id="mAfSeg">
+            <button class="seg-opt" data-val="0">OFF</button>
+            <button class="seg-opt" data-val="2">2×</button>
+            <button class="seg-opt" data-val="4">4×</button>
+            <button class="seg-opt" data-val="8">8×</button>
+            <button class="seg-opt" data-val="16">16×</button>
+          </div>
+        </div>
+
+        <div class="ctrl-block">
+          <div class="ctrl-label">GAME 3D VRS</div>
+          <div class="seg-ctrl" id="mGameVrsSeg">
+            <button class="seg-opt" data-val="0">OFF</button>
+            <button class="seg-opt" data-val="1">2×1</button>
+            <button class="seg-opt" data-val="2">2×2</button>
+            <button class="seg-opt" data-val="3">4×4</button>
+          </div>
+        </div>
+
+        <div class="ctrl-block">
+          <div class="ctrl-label">TEXTURE LOD BIAS <span id="mLodVal" class="accent">0.00</span></div>
+          <input id="mLodSlider" type="range" min="-2.0" max="1.0" step="0.25" value="0.0" class="shark-range" />
+        </div>
+      </div>
+
+      <div class="action-row" style="margin-top:14px;">
+        <button id="btnDeleteGame" class="btn-chamfer btn-danger">REMOVE</button>
+        <button id="btnSaveGame" class="btn-chamfer btn-primary">SAVE &amp; APPLY</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="app.js"></script>
+</body>
+</html>

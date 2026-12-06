@@ -1,0 +1,6 @@
+id=shark_nexus_fg
+name=Shark Nexus FG - HyperOS
+version=v1.0.0
+versionCode=100
+author=@frcdev / @Shark (Upstream: IRedDragonICY)
+description=Standalone AFME Vulkan OEM + OpenGL ES Zygisk Frame Generation, Luwes Optical Flow, Lapis HUD-Clean & SGSR 1/2 for HyperOS 1-4 (Adreno arm64, 16 KB ELF, zero Live Filters) + Black Shark IR4S WebUI & 21 KB Persistent Stats Companion.

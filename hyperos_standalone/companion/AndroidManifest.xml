@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SPDX-FileCopyrightText: 2026 Shark Nexus FG - HyperOS Contributors
+  SPDX-License-Identifier: LicenseRef-IRedDragonICY-NC-1.0
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.sharknexus.fgcompanion"
+    android:versionCode="100"
+    android:versionName="1.0.0">
+
+    <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="34" />
+
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+
+    <application
+        android:allowBackup="false"
+        android:icon="@drawable/ic_launcher_fg"
+        android:label="Shark Nexus FG"
+        android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+
+        <activity
+            android:name=".StatusActivity"
+            android:exported="true"
+            android:launchMode="singleTop">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <service
+            android:name=".GfxStatsService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Displays persistent live GPU Frame Generation statistics while an armed game is running" />
+        </service>
+
+        <receiver
+            android:name=".StateWakeReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.sharknexus.fgcompanion.ACTION_SESSION_START" />
+                <action android:name="com.sharknexus.fgcompanion.ACTION_SESSION_STOP" />
+                <action android:name="com.sharknexus.fgcompanion.ACTION_TOGGLE_FG" />
+                <action android:name="com.sharknexus.fgcompanion.ACTION_DISARM_ACTIVE" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>
