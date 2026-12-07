@@ -114,8 +114,16 @@ int main() {
     assert((ast.st_mode & 0777) == 0700);
 
     int64_t rpid = 0;
-    int idx = watch.findRunningArmedGame(games, rpid);
-    assert(idx == 0 && rpid == 5555);
+    bool multi_proc = false;
+    int idx = watch.findRunningArmedGame(games, rpid, multi_proc);
+    assert(idx == 0 && rpid == 5555 && !multi_proc);
+
+    // Spawn a :workload subprocess and verify multi-process detection
+    writeFile(root + "/proc/5599/cmdline", std::string("com.miHoYo.GenshinImpact:workload\0", 34));
+    for (int t = 0; t < 3; ++t) {
+        idx = watch.findRunningArmedGame(games, rpid, multi_proc);
+    }
+    assert(idx == 0 && multi_proc);
 
     assert(floor.apply());
     assert(readFile(root + "/sys/class/kgsl/kgsl-3d0/devfreq/min_freq") == "700000000");

@@ -109,22 +109,24 @@ void AfmeLogdReader::openSocket(int64_t target_pid, int64_t now_ms) {
 #endif
 }
 
-void AfmeLogdReader::syncActive(bool active, int64_t target_pid, int64_t now_ms) {
+void AfmeLogdReader::syncActive(bool active, int64_t target_pid, int64_t target_uid, int64_t now_ms) {
     if (!active) {
         active_ = false;
         closeSocket();
-        filtered_pid_ = 0;
+        filtered_pid_ = -1;
+        expected_uid_ = 0;
+        last_stats_ms_ = 0;
         current_.reset();
         connect_failures_ = 0;
         next_reconnect_ms_ = 0;
         return;
     }
     active_ = true;
+    expected_uid_ = (target_uid > 0) ? target_uid : 0;
     const int64_t desired_pid = (target_pid > 1) ? target_pid : 0;
     if (sock_fd_ >= 0 && desired_pid != filtered_pid_) {
         closeSocket();
-        filtered_pid_ = 0;
-        current_.reset();
+        filtered_pid_ = -1;
         next_reconnect_ms_ = 0;
     }
     if (sock_fd_ < 0 && connect_failures_ < 3 && now_ms >= next_reconnect_ms_) {
@@ -146,13 +148,20 @@ bool AfmeLogdReader::parseStatsMessage(std::string_view msg, AfmeStats& out) {
     return true;
 }
 
-bool AfmeLogdReader::parseWirePacket(const uint8_t* data, size_t n, AfmeStats& out) {
+bool AfmeLogdReader::parseWirePacket(const uint8_t* data, size_t n, int64_t expected_uid, AfmeStats& out) {
     if (!data || n < 26) return false;
     uint16_t len = 0, hdr_size = 0;
     std::memcpy(&len, data + 0, sizeof(len));
     std::memcpy(&hdr_size, data + 2, sizeof(hdr_size));
     if (hdr_size < 24 || len < 4) return false;
     if (static_cast<size_t>(hdr_size) + static_cast<size_t>(len) > n) return false;
+
+    // For multi-process games (e.g. 3DMark :workload), filter by logger_entry.uid at offset 24
+    if (expected_uid > 0 && hdr_size >= 28) {
+        uint32_t pkt_uid = 0;
+        std::memcpy(&pkt_uid, data + 24, sizeof(pkt_uid));
+        if (static_cast<int64_t>(pkt_uid) != expected_uid) return false;
+    }
 
     const uint8_t* payload = data + hdr_size;
     if (payload[0] != kAndroidLogInfo) return false;
@@ -185,8 +194,9 @@ void AfmeLogdReader::drainNonBlocking(int64_t now_ms) {
         ssize_t n = ::recv(sock_fd_, buf, sizeof(buf), MSG_DONTWAIT);
         if (n > 0) {
             AfmeStats parsed;
-            if (parseWirePacket(buf, static_cast<size_t>(n), parsed)) {
+            if (parseWirePacket(buf, static_cast<size_t>(n), expected_uid_, parsed)) {
                 current_ = std::move(parsed);
+                last_stats_ms_ = now_ms;
             }
             continue;
         }
@@ -220,18 +230,26 @@ void AfmeLogdReader::pollFallbackLogcat(int64_t now_ms) {
         }
     }
     ::pclose(fp);
-    if (found) current_ = std::move(last);
+    if (found) {
+        current_ = std::move(last);
+        last_stats_ms_ = now_ms;
+    }
 #else
     (void)now_ms;
     (void)next_fallback_ms_;
 #endif
 }
 
-AfmeStats AfmeLogdReader::getStats(bool active, int64_t target_pid, int64_t now_ms) {
-    syncActive(active, target_pid, now_ms);
+AfmeStats AfmeLogdReader::getStats(bool active, int64_t target_pid, int64_t target_uid, int64_t now_ms) {
+    syncActive(active, target_pid, target_uid, now_ms);
     if (!active_) return current_;
     if (sock_fd_ >= 0) drainNonBlocking(now_ms);
     else if (connect_failures_ >= 3) pollFallbackLogcat(now_ms);
+    // Clear stale FPS numbers if the 3D scene stopped rendering for >5s (e.g. returned to menu)
+    if (last_stats_ms_ > 0 && (now_ms - last_stats_ms_) > 5000) {
+        current_.reset();
+        last_stats_ms_ = 0;
+    }
     return current_;
 }
 

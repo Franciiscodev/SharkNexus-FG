@@ -37,7 +37,7 @@ public final class StateBridge {
         public boolean fgPaused = false;
         public boolean gpuFloorActive = false;
         public int mult = 2;
-        public int method = 0;
+        public int method = 1;
         public boolean interp = false;
         public boolean hudClean = false;
         public int sgsr = 0;
@@ -95,7 +95,7 @@ public final class StateBridge {
                 else if ("lapis_state".equals(k)) st.lapisState = TextUtils.isEmpty(v) ? "off" : v;
             }
             long nowSec = System.currentTimeMillis() / 1000L;
-            st.alive = st.daemonPid > 0 && st.updatedTs > 0 && Math.abs(nowSec - st.updatedTs) <= 30L;
+            st.alive = st.daemonPid > 0 && st.updatedTs > 0 && Math.abs(nowSec - st.updatedTs) <= 45L;
         } catch (Throwable ignored) {
         } finally {
             if (br != null) {
@@ -141,8 +141,8 @@ public final class StateBridge {
 
     public static String methodLabel(int method, boolean interp) {
         if (method == 1) return "Motion";
-        if (method == 2) return interp ? "Luwes Interp" : "Luwes Flow";
-        return "Extrapolate";
+        if (method == 2) return interp ? "Luwes Interp" : "Luwes";
+        return "Auto";
     }
 
     private static int parseInt(String s, int defVal) {

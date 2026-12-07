@@ -17,7 +17,7 @@ All HyperOS standalone additions live strictly inside `hyperos_standalone/` and 
    - HyperOS 1–4 Global & China safe injection: `tmpfs` staging (`/dev/.afme_vk_ovl`) for `/product/lib64/vulkan` (`ro.vulkan.layers.oem=libVkLayer_AFME.so`) + Zygisk `preAppSpecialize()` reading `/data/misc/framefx/armed/<uid>` (`0700 root:root`, least-privilege isolation) with immediate `PR_SET_DUMPABLE=0` restoration inside `AndroidGLESLayer_Initialize()`.
    - Pure `arm64-v8a`, `16 KB ELF` page-aligned (`-Wl,-z,max-page-size=16384`), stripped.
 2. **Lightweight Native C++20 Daemon (`hyperos_standalone/daemon/` → `bin/snge_daemon`):**
-   - Zero-fork `/proc/<pid>/cmdline` armed-game detection, `/data/misc/framefx/armed/<uid>` reconciliation, optional Adreno GPU devfreq floor, and **server-side PID-filtered `/dev/socket/logdr`** (`stream tail=300 lids=0 pid=<pid>`) streaming `AFME-STATS`.
+   - Zero-fork `/proc/<pid>/cmdline` armed-game detection (including multi-process apps such as `:workload`), `/data/misc/framefx/armed/<uid>` reconciliation, optional Adreno GPU devfreq floor, `flock` singleton + `SIGHUP`-immune supervisor, and `/dev/socket/logdr` streaming `AFME-STATS` (`pid=` server-side filter for single-process games, `logger_entry.uid` filter for multi-process apps).
    - Atomically mirrors status to `/dev/.snge/status.json` (WebUI) and `/data/user/0/com.sharknexus.fgcompanion/files/gfx_state` via `fsetxattr("security.selinux")`.
 3. **Black Shark `IR4S`/`GXD` Offline WebUI (`hyperos_standalone/webroot/`):**
    - 100% offline KernelSU / SukiSU Ultra / KsuWebUI / MMRL interface (`STATUS`, `GAMES`, `SETTINGS`) with live Real/Gen/Total FPS + Lapis HUD, per-game arming & tuning, Companion controls, and diagnostics export.
@@ -33,7 +33,7 @@ Requirements: Android NDK 28+, CMake 3.22+, Ninja, Rust (`aarch64-linux-android`
 ./hyperos_standalone/build_module.sh
 ```
 
-Output: `hyperos_standalone/dist/SharkNexus-FG-HyperOS-v1.0.0.zip` (`~666 KB`).
+Output: `hyperos_standalone/dist/SharkNexus-FG-HyperOS-v1.0.0.zip` (`~667 KB`).
 
 ## Installation
 

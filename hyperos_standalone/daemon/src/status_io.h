@@ -21,7 +21,7 @@ public:
 
     bool publishWebStatus(const std::string& json_path, const DaemonStatus& st) const;
     bool publishCompanionState(const DaemonStatus& st);
-    void wakeCompanionBroadcast(bool session_active) const;
+    void wakeCompanionService(bool want_running, bool ensure_perms = false) const;
 
     // Reads & atomically consumes queued commands from /dev/.snge/cmd or companion files/gfx_cmd
     std::vector<std::string> consumeCommands(const std::string& daemon_cmd_path) const;

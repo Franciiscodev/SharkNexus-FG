@@ -43,6 +43,7 @@ private:
     void setProp(const char* key, const std::string& val) const;
 
     std::string sys_root_;
+    std::string setprop_bin_;
     std::string resetprop_bin_;
 };
 

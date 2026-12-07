@@ -15,7 +15,7 @@
   const PID_FILE = '/dev/.snge/snge_daemon.pid';
   const MOD_DIR = '/data/adb/modules/shark_nexus_fg';
 
-  const METHOD_NAMES = ['Extrapolate (HW)', 'Motion (MobFGSR)', 'Luwes Flow'];
+  const METHOD_NAMES = ['Auto', 'Motion', 'Luwes'];
   const SGSR_NAMES = ['Off', 'SGSR 1', 'SGSR 2'];
 
   let cbSeq = 0;
@@ -75,9 +75,9 @@
 
   function defaultProfile(pkg, overrides = {}) {
     return Object.assign({
-      pkg, armed: 0, fg: 1, mult: 2, method: 0, interp: 0,
+      pkg, armed: 0, fg: 1, mult: 2, method: 1, interp: 0,
       hud_clean: 0, hud_mask: 1, anti_ghost: 1, vrs_fg: 1,
-      sgsr: 0, af: 0, lod_bias: '0.00', game_vrs: 0, gpu_floor: 0,
+      sgsr: 0, af: 0, lod_bias: '0.00', game_vrs: 0, gpu_floor: 1,
     }, overrides);
   }
 
@@ -96,7 +96,7 @@
         armed: Number(p[1]) ? 1 : 0,
         fg: p[2] !== undefined ? (Number(p[2]) ? 1 : 0) : 1,
         mult: Math.min(4, Math.max(2, Number(p[3]) || 2)),
-        method: Math.min(2, Math.max(0, Number(p[4]) || 0)),
+        method: p[4] !== undefined && p[4] !== '' ? Math.min(2, Math.max(0, Number(p[4]))) : 1,
         interp: Number(p[5]) ? 1 : 0,
         hud_clean: Number(p[6]) ? 1 : 0,
         hud_mask: p[7] !== undefined ? (Number(p[7]) ? 1 : 0) : 1,
@@ -106,7 +106,7 @@
         af: [0, 2, 4, 8, 16].includes(Number(p[11])) ? Number(p[11]) : 0,
         lod_bias: Number.isFinite(Number(p[12])) ? Number(p[12]).toFixed(2) : '0.00',
         game_vrs: Math.min(3, Math.max(0, Number(p[13]) || 0)),
-        gpu_floor: Number(p[14]) ? 1 : 0,
+        gpu_floor: p[14] !== undefined && p[14] !== '' ? (Number(p[14]) ? 1 : 0) : 1,
       });
     }
     return map;
@@ -184,13 +184,28 @@
   }
 
   async function refreshStatus() {
-    const res = await execRoot(`cat "${STATUS_JSON}" 2>/dev/null`);
+    const cmd = hasKsu()
+      ? `dp=""; [ -f "${PID_FILE}" ] && dp="$(cat "${PID_FILE}" 2>/dev/null)"; if [ -n "$dp" ] && [ -d "/proc/$dp" ]; then echo "PROC_ALIVE=1"; else echo "PROC_ALIVE=0"; fi; cat "${STATUS_JSON}" 2>/dev/null`
+      : `cat "${STATUS_JSON}" 2>/dev/null`;
+    const res = await execRoot(cmd);
+    let rawOut = res.stdout || '';
+    let procAlive = !hasKsu();
+    if (rawOut.startsWith('PROC_ALIVE=')) {
+      const nl = rawOut.indexOf('\n');
+      const hdr = nl >= 0 ? rawOut.slice(0, nl).trim() : rawOut.trim();
+      procAlive = hdr === 'PROC_ALIVE=1';
+      rawOut = nl >= 0 ? rawOut.slice(nl + 1) : '';
+    }
     let st = null;
-    try { st = JSON.parse(res.stdout); } catch (_) { st = null; }
+    try { st = JSON.parse(rawOut); } catch (_) { st = null; }
     lastStatus = st;
 
     const nowSec = Math.floor(Date.now() / 1000);
-    const alive = st && st.daemon_pid > 0 && Math.abs(nowSec - st.updated_ts) <= 20;
+    const freshTs = st && st.daemon_pid > 0 && Math.abs(nowSec - st.updated_ts) <= 30;
+    const alive = !!(st && st.daemon_pid > 0 && (procAlive || freshTs));
+    if (alive && procAlive && !freshTs) {
+      signalDaemonReload();
+    }
 
     const db = $('daemonBadge');
     if (!alive) {
@@ -219,7 +234,7 @@
 
     $('valActivePkg').textContent = st.session_active ? st.active_pkg : 'Idle (waiting for armed game)';
     if (st.session_active) {
-      const mName = METHOD_NAMES[st.method] || 'Extrapolate';
+      const mName = METHOD_NAMES[st.method] || 'Motion';
       const sName = SGSR_NAMES[st.sgsr] || 'Off';
       const pauseTxt = st.fg_paused ? ' [PAUSED]' : '';
       $('valPipeline').textContent = `${st.mult}× ${mName} · SGSR: ${sName} · AF: ${st.af ? st.af + '×' : 'Off'}${pauseTxt}`;
@@ -464,7 +479,7 @@
         armed: $('mArmed').checked ? 1 : 0,
         fg: mVal > 0 ? 1 : 0,
         mult: mVal > 0 ? mVal : 2,
-        method: Number(getSegValue($('mMethodSeg'), 0)),
+        method: Number(getSegValue($('mMethodSeg'), 1)),
         interp: $('mInterp').checked ? 1 : 0,
         hud_clean: $('mHudClean').checked ? 1 : 0,
         hud_mask: $('mHudMask').checked ? 1 : 0,
@@ -500,12 +515,12 @@
     });
 
     $('btnExportDiag').addEventListener('click', async () => {
-      await execRoot(`{ echo "=== Shark Nexus FG Diag ==="; cat "${STATUS_JSON}" 2>/dev/null; echo "--- AFME LOG ---"; logcat -d -t 200 -s AFME:* SharkNexusFG:* 2>/dev/null; } > /sdcard/Download/snge_diag.log`);
+      await execRoot(`{ echo "=== Shark Nexus FG Diag ==="; cat "${STATUS_JSON}" 2>/dev/null; echo "--- AFME LOG ---"; logcat -d -t 250 -s AFME:* AFME-Zygisk:* SharkNexusFG:* SharkGfxCompanion:* 2>/dev/null; } > /sdcard/Download/snge_diag.log`);
       showToast('Saved /sdcard/Download/snge_diag.log');
     });
 
     $('btnRestartDaemon').addEventListener('click', async () => {
-      await execRoot(`[ -f "${PID_FILE}" ] && kill -TERM "$(cat "${PID_FILE}")" 2>/dev/null; sleep 1; nohup "${MOD_DIR}/bin/snge_daemon" </dev/null >/dev/null 2>&1 &`);
+      await execRoot(`[ -f "${PID_FILE}" ] && kill -TERM "$(cat "${PID_FILE}")" 2>/dev/null; sleep 1; "${MOD_DIR}/bin/snge_daemon" </dev/null >/dev/null 2>&1 &`);
       showToast('Restarting snge_daemon...');
       setTimeout(refreshStatus, 1000);
     });

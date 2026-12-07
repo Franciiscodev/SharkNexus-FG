@@ -23,6 +23,7 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <string>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <vector>
@@ -69,19 +70,36 @@ bool createSelfPipe(int fds[2]) {
     return true;
 }
 
-void writePidFile(const std::string& pidfile) {
-    int old_fd = ::open(pidfile.c_str(), O_RDONLY | O_CLOEXEC);
-    if (old_fd >= 0) {
-        char buf[32] = {};
-        ssize_t n = ::read(old_fd, buf, sizeof(buf) - 1);
-        ::close(old_fd);
-        if (n > 0) {
-            int64_t old_pid = std::strtoll(buf, nullptr, 10);
-            if (old_pid > 1 && old_pid != static_cast<int64_t>(::getpid())) {
-                ::kill(static_cast<pid_t>(old_pid), SIGTERM);
-                ::usleep(150000);
-            }
-        }
+void protectFromOomKiller() {
+#ifdef __linux__
+    int fd = ::open("/proc/self/oom_score_adj", O_WRONLY | O_CLOEXEC);
+    if (fd >= 0) {
+        const char* val = "-1000\n";
+        ssize_t unused = ::write(fd, val, 6);
+        (void)unused;
+        ::close(fd);
+    }
+#endif
+}
+
+void detachFromTerminal() {
+    (void)::setsid();
+    int devnull = ::open("/dev/null", O_RDWR);
+    if (devnull >= 0) {
+        ::dup2(devnull, 0);
+        ::dup2(devnull, 1);
+        ::dup2(devnull, 2);
+        if (devnull > 2) ::close(devnull);
+    }
+}
+
+// Returns open lock fd if acquired exclusively, or -1 if another instance is already running.
+int acquireSingletonLockAndPid(const std::string& pidfile, const std::string& lockfile) {
+    int lfd = ::open(lockfile.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0644);
+    if (lfd < 0) return -1;
+    if (::flock(lfd, LOCK_EX | LOCK_NB) != 0) {
+        ::close(lfd);
+        return -1;
     }
     int fd = ::open(pidfile.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
     if (fd >= 0) {
@@ -93,6 +111,7 @@ void writePidFile(const std::string& pidfile) {
         }
         ::close(fd);
     }
+    return lfd;
 }
 
 }  // namespace
@@ -121,16 +140,32 @@ int main(int argc, char** argv) {
     const std::string games_conf = cfg_dir + "/games.conf";
     const std::string global_conf = cfg_dir + "/global.conf";
     const std::string pidfile = run_dir + "/snge_daemon.pid";
+    const std::string lockfile = run_dir + "/snge_daemon.lock";
     const std::string status_json = run_dir + "/status.json";
     const std::string cmd_file = run_dir + "/cmd";
 
     int sig_pipe[2] = {-1, -1};
+    int lock_fd = -1;
     if (!run_once) {
+        if (sys_root.empty()) {
+            detachFromTerminal();
+            protectFromOomKiller();
+        }
+        lock_fd = acquireSingletonLockAndPid(resolve(pidfile), resolve(lockfile));
+        if (lock_fd < 0) {
+            return 0; // Another snge_daemon instance already holds the lock
+        }
         if (!createSelfPipe(sig_pipe)) {
             LOGW("Failed to create signal pipe");
+            ::close(lock_fd);
             return 1;
         }
         g_sig_write_fd = sig_pipe[1];
+
+        // Ignore SIGHUP and SIGPIPE so shell exits (service.sh / ksu.exec) or logdr disconnects
+        // NEVER terminate snge_daemon.
+        ::signal(SIGHUP, SIG_IGN);
+        ::signal(SIGPIPE, SIG_IGN);
 
         struct sigaction sa {};
         sa.sa_handler = signalHandler;
@@ -139,10 +174,6 @@ int main(int argc, char** argv) {
         ::sigaction(SIGUSR1, &sa, nullptr);
         ::sigaction(SIGTERM, &sa, nullptr);
         ::sigaction(SIGINT, &sa, nullptr);
-        ::sigaction(SIGHUP, &sa, nullptr);
-        ::signal(SIGPIPE, SIG_IGN);
-
-        writePidFile(resolve(pidfile));
     }
 
     snge::ConfigStore store(sys_root);
@@ -160,6 +191,9 @@ int main(int argc, char** argv) {
     std::string prev_active_pkg;
     bool prev_session_active = false;
     bool prev_companion_want = false;
+    bool companion_perms_done = false;
+    int64_t companion_pid = 0;
+    int64_t next_companion_retry_ms = 0;
     bool fg_paused = false;
 
     auto reloadConfigs = [&]() {
@@ -231,7 +265,8 @@ int main(int argc, char** argv) {
         status.panel_hz = watch.detectPanelHz(status.global_cfg.display_hz_override);
 
         int64_t running_pid = 0;
-        int idx = watch.findRunningArmedGame(games, running_pid);
+        bool multi_proc = false;
+        int idx = watch.findRunningArmedGame(games, running_pid, multi_proc);
         const snge::GameProfile* active_g = (idx >= 0) ? &games[static_cast<size_t>(idx)] : nullptr;
 
         status.session_active = (active_g != nullptr);
@@ -260,26 +295,43 @@ int main(int argc, char** argv) {
             applyForActive(active_g);
         }
 
-        // 3. Stream AFME-STATS with server-side PID filter ONLY while armed game runs & screen is on
+        // 3. Stream AFME-STATS while armed game runs & screen is on.
+        //    Single-process games use server-side pid=<pid>; multi-process apps (e.g. 3DMark :workload)
+        //    stream with logger_entry.uid filtering so renderer subprocesses are always captured.
         const bool logd_active = status.session_active && screen_on && (status.active_pid > 1);
-        status.stats = afme_logd.getStats(logd_active, status.active_pid, now_ms);
+        const int64_t logd_pid = multi_proc ? 0 : status.active_pid;
+        status.stats = afme_logd.getStats(logd_active, logd_pid, status.active_uid, now_ms);
 
         // 4. Publish JSON for WebUI + SELinux-labeled KV for Companion
         (void)io.publishWebStatus(status_json, status);
         (void)io.publishCompanionState(status);
 
-        // 5. Wake/stop Companion persistent notification service strictly on state transitions
+        // 5. Start/stop Companion persistent notification service directly via root FGS
+        //    and auto-recover if HyperOS kills the Companion process while an armed game is active.
         const bool companion_want = (status.global_cfg.companion_enabled == 1) &&
             (status.session_active || status.global_cfg.companion_mode == "always");
         if (companion_want != prev_companion_want) {
-            io.wakeCompanionBroadcast(companion_want);
+            io.wakeCompanionService(companion_want, !companion_perms_done);
+            if (companion_want) {
+                companion_perms_done = true;
+                next_companion_retry_ms = now_ms + 6000;
+            }
             prev_companion_want = companion_want;
+        } else if (companion_want && screen_on && now_ms >= next_companion_retry_ms) {
+            if (!watch.isPackageRunning("com.sharknexus.fgcompanion", companion_pid)) {
+                LOGI("Companion process not running while active — re-launching FGS");
+                io.wakeCompanionService(true, !companion_perms_done);
+                companion_perms_done = true;
+                next_companion_retry_ms = now_ms + 8000;
+            } else {
+                next_companion_retry_ms = now_ms + 5000;
+            }
         }
 
         prev_active_pkg = status.active_pkg;
         prev_session_active = status.session_active;
 
-        if (!screen_on) return 5000;
+        if (!screen_on) return 3000;
         if (status.session_active) return 1000;
         return 2000;
     };
@@ -355,10 +407,11 @@ int main(int argc, char** argv) {
 
     gpu_floor.restore();
     if (prev_companion_want) {
-        io.wakeCompanionBroadcast(false);
+        io.wakeCompanionService(false, false);
     }
     ::unlink(resolve(pidfile).c_str());
     ::close(sig_pipe[0]);
     ::close(sig_pipe[1]);
+    if (lock_fd >= 0) ::close(lock_fd);
     return 0;
 }

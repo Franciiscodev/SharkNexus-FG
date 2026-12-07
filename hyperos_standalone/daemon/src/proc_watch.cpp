@@ -120,21 +120,59 @@ bool ProcWatch::readCmdlineArgv0(const std::string& cmd_path, std::string& out) 
     return !out.empty();
 }
 
+namespace {
+
+bool matchesPkgOrSubproc(const std::string& argv0, const std::string& pkg) {
+    if (argv0.size() < pkg.size()) return false;
+    if (argv0.compare(0, pkg.size(), pkg) != 0) return false;
+    return argv0.size() == pkg.size() || argv0[pkg.size()] == ':';
+}
+
+}  // namespace
+
 bool ProcWatch::verifyPidMatches(int64_t pid, const std::string& expected_pkg) const {
     if (pid <= 1 || expected_pkg.empty()) return false;
     std::string argv0;
     if (!readCmdlineArgv0(resolvePath("/proc/" + std::to_string(pid) + "/cmdline"), argv0)) return false;
-    return argv0 == expected_pkg;
+    return matchesPkgOrSubproc(argv0, expected_pkg);
 }
 
-int ProcWatch::findRunningArmedGame(const std::vector<GameProfile>& games, int64_t& pid_out) {
+int ProcWatch::countPkgProcesses(const std::string& pkg) const {
+    if (pkg.empty()) return 0;
+    std::string proc_dir = resolvePath("/proc");
+    DIR* dir = ::opendir(proc_dir.c_str());
+    if (!dir) return 0;
+    std::string argv0;
+    int count = 0;
+    while (struct dirent* ent = ::readdir(dir)) {
+        if (!isNumericName(ent->d_name)) continue;
+        if (!readCmdlineArgv0(proc_dir + "/" + ent->d_name + "/cmdline", argv0)) continue;
+        if (matchesPkgOrSubproc(argv0, pkg)) {
+            ++count;
+            if (count >= 2) break;
+        }
+    }
+    ::closedir(dir);
+    return count;
+}
+
+int ProcWatch::findRunningArmedGame(const std::vector<GameProfile>& games,
+                                    int64_t& pid_out,
+                                    bool& multi_proc_out) {
     pid_out = 0;
-    // Fast-path check cached active game PID (1 syscall!)
+    multi_proc_out = false;
+    // Fast-path check cached active game PID (re-checks subprocess spawn every 3 ticks)
     if (cached_active_pid_ > 1 && !cached_active_pkg_.empty()) {
         for (size_t i = 0; i < games.size(); ++i) {
             if (games[i].armed == 1 && games[i].pkg == cached_active_pkg_) {
                 if (verifyPidMatches(cached_active_pid_, cached_active_pkg_)) {
+                    ++cached_recheck_ticks_;
+                    if (cached_recheck_ticks_ >= 3) {
+                        cached_recheck_ticks_ = 0;
+                        cached_multi_proc_ = countPkgProcesses(cached_active_pkg_) > 1;
+                    }
                     pid_out = cached_active_pid_;
+                    multi_proc_out = cached_multi_proc_;
                     return static_cast<int>(i);
                 }
                 break;
@@ -142,6 +180,8 @@ int ProcWatch::findRunningArmedGame(const std::vector<GameProfile>& games, int64
         }
         cached_active_pid_ = 0;
         cached_active_pkg_.clear();
+        cached_multi_proc_ = false;
+        cached_recheck_ticks_ = 0;
     }
 
     bool any_armed = false;
@@ -156,22 +196,59 @@ int ProcWatch::findRunningArmedGame(const std::vector<GameProfile>& games, int64
 
     std::string argv0;
     int found_idx = -1;
+    int match_count = 0;
     while (struct dirent* ent = ::readdir(dir)) {
         if (!isNumericName(ent->d_name)) continue;
         if (!readCmdlineArgv0(proc_dir + "/" + ent->d_name + "/cmdline", argv0)) continue;
-        for (size_t i = 0; i < games.size(); ++i) {
-            if (games[i].armed == 1 && argv0 == games[i].pkg) {
-                found_idx = static_cast<int>(i);
-                pid_out = std::strtoll(ent->d_name, nullptr, 10);
-                cached_active_pid_ = pid_out;
-                cached_active_pkg_ = games[i].pkg;
-                break;
+        if (found_idx < 0) {
+            for (size_t i = 0; i < games.size(); ++i) {
+                if (games[i].armed == 1 && matchesPkgOrSubproc(argv0, games[i].pkg)) {
+                    found_idx = static_cast<int>(i);
+                    pid_out = std::strtoll(ent->d_name, nullptr, 10);
+                    cached_active_pid_ = pid_out;
+                    cached_active_pkg_ = games[i].pkg;
+                    match_count = 1;
+                    break;
+                }
             }
+        } else if (matchesPkgOrSubproc(argv0, cached_active_pkg_)) {
+            ++match_count;
+            break;
         }
-        if (found_idx >= 0) break;
     }
     ::closedir(dir);
+    if (found_idx >= 0) {
+        cached_multi_proc_ = (match_count > 1);
+        cached_recheck_ticks_ = 0;
+        multi_proc_out = cached_multi_proc_;
+    }
     return found_idx;
+}
+
+bool ProcWatch::isPackageRunning(const std::string& pkg, int64_t& cached_pid) const {
+    if (pkg.empty()) return false;
+    if (cached_pid > 1 && verifyPidMatches(cached_pid, pkg)) {
+        return true;
+    }
+    cached_pid = 0;
+
+    std::string proc_dir = resolvePath("/proc");
+    DIR* dir = ::opendir(proc_dir.c_str());
+    if (!dir) return false;
+
+    std::string argv0;
+    bool found = false;
+    while (struct dirent* ent = ::readdir(dir)) {
+        if (!isNumericName(ent->d_name)) continue;
+        if (!readCmdlineArgv0(proc_dir + "/" + ent->d_name + "/cmdline", argv0)) continue;
+        if (argv0 == pkg) {
+            cached_pid = std::strtoll(ent->d_name, nullptr, 10);
+            found = true;
+            break;
+        }
+    }
+    ::closedir(dir);
+    return found;
 }
 
 }  // namespace snge

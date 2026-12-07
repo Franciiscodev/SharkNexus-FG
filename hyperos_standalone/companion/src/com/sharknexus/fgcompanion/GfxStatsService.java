@@ -15,19 +15,23 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.util.Log;
 
 import java.util.Locale;
 
 public class GfxStatsService extends Service {
-    private static final String CHANNEL_ID = "shark_nexus_fg_stats";
+    private static final String TAG = "SharkGfxCompanion";
+    private static final String CHANNEL_ID = "shark_nexus_fg_stats_v2";
     private static final int NOTIF_ID = 4107;
     private static final long POLL_MS = 1000L;
+    private static final int MAX_MISS_TICKS = 3;
 
     private final Handler mHandler = new Handler(Looper.getMainLooper());
     private NotificationManager mNm;
     private String mCachedPkg = "";
     private String mCachedLabel = "";
     private boolean mRunning = false;
+    private int mMissTicks = 0;
 
     private final Runnable mPollTask = new Runnable() {
         @Override
@@ -37,11 +41,23 @@ public class GfxStatsService extends Service {
             boolean shouldKeep = st.alive && st.companionEnabled &&
                 (st.sessionActive || "always".equals(st.companionMode));
             if (!shouldKeep) {
-                stopSelf();
-                return;
+                mMissTicks++;
+                if (mMissTicks >= MAX_MISS_TICKS) {
+                    Log.i(TAG, "Stopping GfxStatsService (alive=" + st.alive +
+                        " enabled=" + st.companionEnabled + " session=" + st.sessionActive +
+                        " mode=" + st.companionMode + ")");
+                    stopSelf();
+                    return;
+                }
+            } else {
+                mMissTicks = 0;
             }
             if (mNm != null) {
-                mNm.notify(NOTIF_ID, buildNotification(st));
+                try {
+                    mNm.notify(NOTIF_ID, buildNotification(st));
+                } catch (Throwable t) {
+                    Log.w(TAG, "notify failed: " + t.getMessage());
+                }
             }
             mHandler.postDelayed(this, POLL_MS);
         }
@@ -56,24 +72,41 @@ public class GfxStatsService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        ensureChannel();
         StateBridge.State st = StateBridge.readState(this);
         Notification n = buildNotification(st);
-        if (Build.VERSION.SDK_INT >= 34) {
-            startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
-        } else {
-            startForeground(NOTIF_ID, n);
+        try {
+            if (Build.VERSION.SDK_INT >= 34) {
+                startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+            } else {
+                startForeground(NOTIF_ID, n);
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "startForeground(SPECIAL_USE) failed, falling back: " + t.getMessage());
+            try {
+                startForeground(NOTIF_ID, n);
+            } catch (Throwable t2) {
+                Log.w(TAG, "startForeground fallback failed: " + t2.getMessage());
+                stopSelf();
+                return START_NOT_STICKY;
+            }
         }
+        mMissTicks = 0;
         mRunning = true;
+        Log.i(TAG, "GfxStatsService active (session=" + st.sessionActive +
+            " pkg=" + st.activePkg + " mode=" + st.companionMode + ")");
         mHandler.removeCallbacks(mPollTask);
         mHandler.postDelayed(mPollTask, POLL_MS);
-        return START_NOT_STICKY;
+        return START_STICKY;
     }
 
     @Override
     public void onDestroy() {
         mRunning = false;
         mHandler.removeCallbacks(mPollTask);
-        stopForeground(true);
+        try {
+            stopForeground(true);
+        } catch (Throwable ignored) {}
         super.onDestroy();
     }
 
@@ -84,8 +117,10 @@ public class GfxStatsService extends Service {
 
     private void ensureChannel() {
         if (mNm == null) return;
+        // Use IMPORTANCE_DEFAULT with null sound & no vibration so HyperOS displays the status bar icon
+        // and keeps the live stats card visible (IMPORTANCE_LOW gets hidden in HyperOS silent drawer).
         NotificationChannel ch = new NotificationChannel(
-            CHANNEL_ID, "AFME Live Stats", NotificationManager.IMPORTANCE_LOW);
+            CHANNEL_ID, "AFME Live Stats", NotificationManager.IMPORTANCE_DEFAULT);
         ch.setDescription("Persistent live Frame Generation FPS and Lapis telemetry");
         ch.setShowBadge(false);
         ch.enableVibration(false);

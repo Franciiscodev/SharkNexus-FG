@@ -353,30 +353,6 @@ html, body {
 
 .shark-range { width: 100%; accent-color: var(--accent); }
 
-/* Community Hexagon Bar */
-.community-bar {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  margin-top: 14px;
-  padding-top: 12px;
-  border-top: 1px solid var(--stroke);
-}
-.hex-btn {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-decoration: none;
-  gap: 4px;
-}
-.hex-svg { width: 52px; height: 52px; }
-.hex-bg { fill: #2b3136; stroke: rgba(255, 255, 255, 0.35); stroke-width: 1.6; }
-.hex-inner { fill: none; stroke: rgba(0, 215, 102, 0.25); stroke-width: 1; }
-.hex-cyan .hex-bg { stroke: rgba(38, 198, 218, 0.55); }
-.hex-cyan .hex-inner { stroke: rgba(38, 198, 218, 0.25); }
-.hex-lbl { font-size: 9px; font-weight: 800; letter-spacing: 0.08em; color: var(--text-3); }
-.comm-note { flex: 1; font-size: 11px; color: var(--text-3); line-height: 1.4; }
-
 /* Modal */
 .modal-backdrop {
   position: fixed;

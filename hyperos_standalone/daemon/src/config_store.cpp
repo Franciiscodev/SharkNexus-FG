@@ -91,7 +91,7 @@ bool readFileAll(const std::string& path, std::string& out) {
     return true;
 }
 
-void runExecNoShell(const char* bin, const char* arg1, const char* arg2) {
+bool runExecNoShell(const char* bin, const char* arg1, const char* arg2) {
 #ifdef __ANDROID__
     pid_t pid = ::fork();
     if (pid == 0) {
@@ -108,11 +108,14 @@ void runExecNoShell(const char* bin, const char* arg1, const char* arg2) {
     } else if (pid > 0) {
         int status = 0;
         while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+        return WIFEXITED(status) && WEXITSTATUS(status) == 0;
     }
+    return false;
 #else
     (void)bin;
     (void)arg1;
     (void)arg2;
+    return true;
 #endif
 }
 
@@ -122,11 +125,13 @@ ConfigStore::ConfigStore(std::string sys_root) : sys_root_(std::move(sys_root)) 
     while (!sys_root_.empty() && sys_root_.back() == '/') {
         sys_root_.pop_back();
     }
+    if (::access("/system/bin/setprop", X_OK) == 0) {
+        setprop_bin_ = "/system/bin/setprop";
+    }
     static const char* kResetpropCandidates[] = {
         "/data/adb/ksu/bin/resetprop",
         "/data/adb/magisk/resetprop",
         "/data/adb/ap/bin/resetprop",
-        "/system/bin/setprop",
     };
     for (const char* p : kResetpropCandidates) {
         if (::access(p, X_OK) == 0) {
@@ -153,7 +158,7 @@ bool ConfigStore::parseGameLine(const std::string& line, GameProfile& out) {
     g.armed = parseIntClamp(p[1], 1, 0, 1);
     if (p.size() > 2) g.fg = parseIntClamp(p[2], 1, 0, 1);
     if (p.size() > 3) g.mult = parseIntClamp(p[3], 2, 2, 4);
-    if (p.size() > 4) g.method = parseIntClamp(p[4], 0, 0, 2);
+    if (p.size() > 4) g.method = parseIntClamp(p[4], 1, 0, 2);
     if (p.size() > 5) g.interp = parseIntClamp(p[5], 0, 0, 1);
     if (p.size() > 6) g.hud_clean = parseIntClamp(p[6], 0, 0, 1);
     if (p.size() > 7) g.hud_mask = parseIntClamp(p[7], 1, 0, 1);
@@ -166,7 +171,7 @@ bool ConfigStore::parseGameLine(const std::string& line, GameProfile& out) {
     }
     if (p.size() > 12) g.lod_bias = sanitizeLod(p[12]);
     if (p.size() > 13) g.game_vrs = parseIntClamp(p[13], 0, 0, 3);
-    if (p.size() > 14) g.gpu_floor = parseIntClamp(p[14], 0, 0, 1);
+    if (p.size() > 14) g.gpu_floor = parseIntClamp(p[14], 1, 0, 1);
 
     out = std::move(g);
     return true;
@@ -290,18 +295,26 @@ void ConfigStore::syncArmedMarkers(const std::vector<GameProfile>& games) const 
         ::closedir(dir);
     }
 
-    // Create missing UID markers
+    // Create missing UID markers (0644 inside 0700 root-owned directory — matches Shark Nexus 70_afme.sh)
     for (const std::string& uid_s : wanted_uids) {
         std::string marker = armed_dir + "/" + uid_s;
-        int fd = ::open(marker.c_str(), O_WRONLY | O_CREAT | O_CLOEXEC, 0600);
-        if (fd >= 0) ::close(fd);
+        int fd = ::open(marker.c_str(), O_WRONLY | O_CREAT | O_CLOEXEC, 0644);
+        if (fd >= 0) {
+            (void)::fchmod(fd, 0644);
+            ::close(fd);
+        }
     }
 }
 
 void ConfigStore::setProp(const char* key, const std::string& val) const {
     if (!sys_root_.empty()) return; // Do not touch host properties in unit test
-    if (resetprop_bin_.empty()) return;
-    runExecNoShell(resetprop_bin_.c_str(), key, val.c_str());
+    // Try native /system/bin/setprop first (matches Shark Nexus 70_afme.sh), fallback to resetprop
+    if (!setprop_bin_.empty() && runExecNoShell(setprop_bin_.c_str(), key, val.c_str())) {
+        return;
+    }
+    if (!resetprop_bin_.empty()) {
+        (void)runExecNoShell(resetprop_bin_.c_str(), key, val.c_str());
+    }
 }
 
 void ConfigStore::applyAfmeProps(const std::vector<GameProfile>& games,
@@ -350,6 +363,14 @@ void ConfigStore::applyAfmeProps(const std::vector<GameProfile>& games,
 
     setProp("persist.sys.afme.app", armed_csv);
     setProp("persist.sys.afme.display_hz", std::to_string(panel_hz > 0 ? panel_hz : 120));
+    // Core pacing & GLES private-context props (100% parity with Shark Nexus 70_afme.sh)
+    setProp("persist.sys.afme.smooth_motion", "1");
+    setProp("persist.sys.afme.spacing", "1");
+    setProp("persist.sys.afme.limiter", "1");
+    setProp("persist.sys.afme.gl_unthrottle", "1");
+    setProp("persist.sys.afme.gl_private_ctx", "1");
+    setProp("persist.sys.afme.swap_interval", "-1");
+    // Standalone FG edition: keep Live Filters / 3D LUT / DepthFX hard-disabled
     setProp("persist.sys.afme.filter", "0");
     setProp("persist.sys.afme.filter.live", "0");
     setProp("persist.sys.afme.lut", "0");
@@ -380,6 +401,11 @@ void ConfigStore::disarmAllPropsAndMarkers() const {
     setProp("persist.sys.afme.app", "");
     setProp("persist.sys.afme.session", "0");
     setProp("persist.sys.afme.fg", "0");
+    setProp("persist.sys.sgsr.mode", "0");
+    setProp("persist.sys.afme.af", "0");
+    setProp("persist.sys.afme.lod_bias", "0.0");
+    setProp("persist.sys.afme.game_vrs", "0");
+    setProp("persist.sys.afme.hud_clean", "0");
 }
 
 }  // namespace snge

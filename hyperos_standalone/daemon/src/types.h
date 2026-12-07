@@ -15,7 +15,7 @@ struct GameProfile {
     int armed = 1;
     int fg = 1;
     int mult = 2;         // 2 / 3 / 4
-    int method = 0;       // 0=Extrapolate, 1=Motion(MobFGSR), 2=LuwesFlow
+    int method = 1;       // 0=Auto, 1=Motion, 2=Luwes (matches Shark Nexus default: Motion)
     int interp = 0;       // 0=Extrapolate, 1=Interpolate (Luwes)
     int hud_clean = 0;    // Lapis Vulkan HUD-Clean
     int hud_mask = 1;     // HUD Ghost Mask
@@ -25,7 +25,7 @@ struct GameProfile {
     int af = 0;           // 0/2/4/8/16
     std::string lod_bias = "0.0";
     int game_vrs = 0;     // 0=Off, 1=2x1, 2=2x2, 3=4x4
-    int gpu_floor = 0;    // 0/1 GPU devfreq floor
+    int gpu_floor = 1;    // 0/1 GPU devfreq floor (matches Shark Nexus default: ON)
     int64_t uid = 0;
 };
 

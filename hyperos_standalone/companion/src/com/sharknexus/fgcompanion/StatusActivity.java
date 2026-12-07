@@ -218,6 +218,9 @@ public class StatusActivity extends Activity {
                 " · GLES Zygisk: " + (st.glReady ? "READY" : "OFF") +
                 " · GPU: " + st.gpuModel);
             mBtnToggle.setEnabled(false);
+            if (st.companionEnabled && "always".equals(st.companionMode)) {
+                try { startForegroundService(new Intent(this, GfxStatsService.class)); } catch (Throwable ignored) {}
+            }
         }
     }
 }

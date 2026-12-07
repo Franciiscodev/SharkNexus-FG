@@ -23,22 +23,36 @@ while [ "$(getprop sys.boot_completed)" != "1" ]; do
 done
 sleep 4
 
-# Start lightweight C++20 snge_daemon immediately
-if [ -f "$MODDIR/bin/snge_daemon" ]; then
-  chmod 0755 "$MODDIR/bin/snge_daemon" 2>/dev/null
-  if command -v nohup >/dev/null 2>&1; then
-    nohup "$MODDIR/bin/snge_daemon" </dev/null >/dev/null 2>&1 &
-  else
-    "$MODDIR/bin/snge_daemon" </dev/null >/dev/null 2>&1 &
-  fi
-fi
-
-# Grant notification & background permissions to Companion App (if installed)
+# Grant notification, FGS & HyperOS/MIUI autostart permissions to Companion App (if installed)
 COMP_PKG="com.sharknexus.fgcompanion"
 if pm path "$COMP_PKG" >/dev/null 2>&1; then
   pm grant "$COMP_PKG" android.permission.POST_NOTIFICATIONS 2>/dev/null
-  appops set "$COMP_PKG" RUN_IN_BACKGROUND allow 2>/dev/null
-  appops set "$COMP_PKG" RUN_ANY_IN_BACKGROUND allow 2>/dev/null
+  cmd appops set "$COMP_PKG" POST_NOTIFICATION allow 2>/dev/null
+  cmd appops set "$COMP_PKG" START_FOREGROUND allow 2>/dev/null
+  cmd appops set "$COMP_PKG" RUN_IN_BACKGROUND allow 2>/dev/null
+  cmd appops set "$COMP_PKG" RUN_ANY_IN_BACKGROUND allow 2>/dev/null
+  cmd appops set "$COMP_PKG" 10008 allow 2>/dev/null
   am set-standby-bucket "$COMP_PKG" active >/dev/null 2>&1
   cmd deviceidle whitelist "+$COMP_PKG" >/dev/null 2>&1
+fi
+
+# Start lightweight C++20 snge_daemon inside a resilient supervisor (never stays offline)
+if [ -f "$MODDIR/bin/snge_daemon" ]; then
+  chmod 0755 "$MODDIR/bin/snge_daemon" 2>/dev/null
+  mkdir -p /dev/.snge 2>/dev/null
+  (
+    trap '' HUP
+    echo "$$" > /dev/.snge/supervisor.pid 2>/dev/null
+    while [ ! -f "$MODDIR/disable" ] && [ ! -f "$MODDIR/remove" ]; do
+      if [ -f /dev/.snge/snge_daemon.pid ]; then
+        dpid="$(cat /dev/.snge/snge_daemon.pid 2>/dev/null)"
+        if [ -n "$dpid" ] && [ -d "/proc/$dpid" ]; then
+          sleep 5
+          continue
+        fi
+      fi
+      "$MODDIR/bin/snge_daemon" </dev/null >/dev/null 2>&1 &
+      sleep 5
+    done
+  ) </dev/null >/dev/null 2>&1 &
 fi

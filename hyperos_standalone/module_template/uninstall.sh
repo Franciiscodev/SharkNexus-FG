@@ -3,6 +3,9 @@
 # SPDX-License-Identifier: LicenseRef-IRedDragonICY-NC-1.0
 # Clean uninstall cleanup for Shark Nexus FG - HyperOS
 
+if [ -f /dev/.snge/supervisor.pid ]; then
+  kill -TERM "$(cat /dev/.snge/supervisor.pid 2>/dev/null)" 2>/dev/null
+fi
 if [ -f /dev/.snge/snge_daemon.pid ]; then
   kill -TERM "$(cat /dev/.snge/snge_daemon.pid 2>/dev/null)" 2>/dev/null
 fi

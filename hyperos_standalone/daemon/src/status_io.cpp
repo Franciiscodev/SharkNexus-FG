@@ -222,13 +222,34 @@ bool StatusIo::publishCompanionState(const DaemonStatus& st) {
     return true;
 }
 
-void StatusIo::wakeCompanionBroadcast(bool session_active) const {
+namespace {
+#ifdef __ANDROID__
+int runSubcmdSync(const char* bin, const char* const argv[]) {
+    pid_t pid = ::fork();
+    if (pid == 0) {
+        ::execv(bin, const_cast<char* const*>(argv));
+        ::_exit(127);
+    }
+    if (pid < 0) return -1;
+    int status = 0;
+    while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+    return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+}
+#endif
+}  // namespace
+
+void StatusIo::wakeCompanionService(bool want_running, bool ensure_perms) const {
 #ifdef __ANDROID__
     if (!sys_root_.empty()) return;
     if (::access(std::string("/data/user/0/" + std::string(kCompanionPkg)).c_str(), F_OK) != 0) return;
 
-    pid_t pid = ::fork();
-    if (pid == 0) {
+    // Double-fork so ActivityManager IPC never stalls snge_daemon's main poll loop and leaves 0 zombies.
+    pid_t mid = ::fork();
+    if (mid == 0) {
+        pid_t worker = ::fork();
+        if (worker != 0) {
+            ::_exit(0);
+        }
         int devnull = ::open("/dev/null", O_RDWR);
         if (devnull >= 0) {
             ::dup2(devnull, 0);
@@ -236,24 +257,55 @@ void StatusIo::wakeCompanionBroadcast(bool session_active) const {
             ::dup2(devnull, 2);
             if (devnull > 2) ::close(devnull);
         }
-        const char* action = session_active
-            ? "com.sharknexus.fgcompanion.ACTION_SESSION_START"
-            : "com.sharknexus.fgcompanion.ACTION_SESSION_STOP";
-        const char* argv[] = {
-            "/system/bin/cmd", "activity", "broadcast",
-            "--user", "0",
-            "-a", action,
-            "-n", "com.sharknexus.fgcompanion/.StateWakeReceiver",
-            nullptr
-        };
-        ::execv("/system/bin/cmd", const_cast<char* const*>(argv));
-        ::_exit(127);
-    } else if (pid > 0) {
+        if (want_running && ensure_perms) {
+            const char* a_pm[] = {"/system/bin/pm", "grant", kCompanionPkg,
+                                  "android.permission.POST_NOTIFICATIONS", nullptr};
+            (void)runSubcmdSync("/system/bin/pm", a_pm);
+
+            const char* ops[] = {"POST_NOTIFICATION", "START_FOREGROUND",
+                                 "RUN_IN_BACKGROUND", "RUN_ANY_IN_BACKGROUND", "10008"};
+            for (const char* op : ops) {
+                const char* a_op[] = {"/system/bin/cmd", "appops", "set", kCompanionPkg, op, "allow", nullptr};
+                (void)runSubcmdSync("/system/bin/cmd", a_op);
+            }
+            const char* a_wl[] = {"/system/bin/cmd", "deviceidle", "whitelist",
+                                  "+com.sharknexus.fgcompanion", nullptr};
+            (void)runSubcmdSync("/system/bin/cmd", a_wl);
+        }
+        if (want_running) {
+            // Root-invoked start-foreground-service bypasses Android 12-17 background FGS restrictions cleanly.
+            const char* a_start[] = {
+                "/system/bin/cmd", "activity", "start-foreground-service",
+                "--user", "0",
+                "-n", "com.sharknexus.fgcompanion/.GfxStatsService",
+                nullptr
+            };
+            if (runSubcmdSync("/system/bin/cmd", a_start) != 0) {
+                const char* a_am[] = {
+                    "/system/bin/am", "start-foreground-service",
+                    "--user", "0",
+                    "-n", "com.sharknexus.fgcompanion/.GfxStatsService",
+                    nullptr
+                };
+                (void)runSubcmdSync("/system/bin/am", a_am);
+            }
+        } else {
+            const char* a_stop[] = {
+                "/system/bin/cmd", "activity", "stop-service",
+                "--user", "0",
+                "-n", "com.sharknexus.fgcompanion/.GfxStatsService",
+                nullptr
+            };
+            (void)runSubcmdSync("/system/bin/cmd", a_stop);
+        }
+        ::_exit(0);
+    } else if (mid > 0) {
         int status = 0;
-        while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+        while (::waitpid(mid, &status, 0) < 0 && errno == EINTR) {}
     }
 #else
-    (void)session_active;
+    (void)want_running;
+    (void)ensure_perms;
 #endif
 }
 
